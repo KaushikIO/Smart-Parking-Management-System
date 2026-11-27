@@ -1,0 +1,17 @@
+{
+  "name": "smartpark",
+  "version": "1.0.0",
+  "description": "Smart Parking Management System - DBMS project (Node.js + Express + MySQL)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mysql2": "^3.9.7"
+  }
+}

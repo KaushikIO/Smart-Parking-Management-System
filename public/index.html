@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>SmartPark – Parking Management System</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="app-header">
+  <a class="logo" href="#dash" aria-label="SmartPark home">
+    <img class="logo-mark" src="assets/favicon.svg" alt="" width="32" height="32">
+    <span>SmartPark</span>
+  </a>
+  <nav class="main-nav" aria-label="Main">
+    <button type="button" data-tab="dash">Dashboard</button>
+    <button type="button" data-tab="entry">Vehicle Entry</button>
+    <button type="button" data-tab="exit">Exit &amp; Billing</button>
+    <button type="button" data-tab="rec">Records</button>
+    <button type="button" data-tab="sch">DB Schema</button>
+  </nav>
+</header>
+
+<main>
+
+  <!-- 1. Dashboard (filled by app.js) -->
+  <section id="dash" aria-label="Dashboard"></section>
+
+  <!-- 2. Vehicle entry -->
+  <section id="entry" aria-label="Vehicle entry" hidden>
+    <div class="card">
+      <h2>Register vehicle entry</h2>
+      <form id="entryForm" novalidate>
+        <div class="row">
+          <div class="field">
+            <label for="plate">Registration number</label>
+            <input id="plate" name="plate" placeholder="DL 01 AB 1234" maxlength="13"
+                   autocomplete="off" spellcheck="false" aria-describedby="plateError">
+            <p class="field-error" id="plateError" role="alert"></p>
+          </div>
+          <div class="field">
+            <label for="vtype">Vehicle type</label>
+            <select id="vtype" name="type">
+              <option>Car</option>
+              <option>Bike</option>
+              <option>EV</option>
+            </select>
+            <p class="hint" id="rateHint"></p>
+          </div>
+          <div class="field">
+            <label for="vslot">Slot</label>
+            <select id="vslot" name="slot_id"></select>
+            <p class="hint" id="slotHint"></p>
+          </div>
+        </div>
+        <p class="actions"><button class="btn p" type="submit" id="goPark">Allocate slot &amp; issue ticket</button></p>
+      </form>
+      <div id="ticketOut" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 3. Exit & billing -->
+  <section id="exit" aria-label="Exit and billing" hidden>
+    <div class="card">
+      <h2>Exit &amp; payment</h2>
+      <div class="row">
+        <div class="field">
+          <label for="tsel">Active ticket</label>
+          <select id="tsel"></select>
+        </div>
+        <div class="field">
+          <label for="pay">Payment method</label>
+          <select id="pay">
+            <option>UPI</option>
+            <option>Card</option>
+            <option>Cash</option>
+          </select>
+        </div>
+      </div>
+      <div id="receipt" aria-live="polite"></div>
+      <div id="billBox"></div>
+    </div>
+  </section>
+
+  <!-- 4. Records -->
+  <section id="rec" aria-label="Database records" hidden>
+    <div class="card">
+      <h2>Database records</h2>
+      <div class="row">
+        <div class="field">
+          <label for="tbl">Table</label>
+          <select id="tbl">
+            <option value="slots">parking_slot</option>
+            <option value="tickets">parking_ticket</option>
+            <option value="rates">rate_card</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="statusFilter">Status</label>
+          <select id="statusFilter"></select>
+        </div>
+        <div class="field">
+          <label for="q">Search</label>
+          <input id="q" type="search" placeholder="Filter rows..." autocomplete="off">
+        </div>
+      </div>
+      <div class="tw table-wrap" id="tbox"></div>
+      <p class="actions"><button class="btn d" type="button" id="reset">Reset database to demo data</button></p>
+    </div>
+  </section>
+
+  <!-- 5. DB schema (keep in sync with database/schema.sql) -->
+  <section id="sch" aria-label="Database schema" hidden>
+    <div class="card">
+      <h2>Relational schema (MySQL 8)</h2>
+<pre>CREATE TABLE rate_card (
+  vehicle_type  ENUM('Bike','Car','EV') PRIMARY KEY,
+  rate_per_hour DECIMAL(6,2) NOT NULL CHECK (rate_per_hour &gt; 0)
+);
+
+CREATE TABLE parking_slot (
+  slot_id   VARCHAR(8) PRIMARY KEY,
+  floor_no  INT NOT NULL CHECK (floor_no &gt;= 1),
+  slot_type ENUM('Bike','Car','EV') NOT NULL,
+  status    ENUM('FREE','OCCUPIED') NOT NULL DEFAULT 'FREE',
+  UNIQUE (slot_id, slot_type),
+  FOREIGN KEY (slot_type) REFERENCES rate_card(vehicle_type)
+);
+
+CREATE TABLE parking_ticket (
+  ticket_id    INT AUTO_INCREMENT PRIMARY KEY,
+  plate_no     VARCHAR(13) NOT NULL,
+  vehicle_type ENUM('Bike','Car','EV') NOT NULL,
+  slot_id      VARCHAR(8) NOT NULL,
+  entry_time   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  exit_time    DATETIME NULL,
+  fee          DECIMAL(8,2) NULL,
+  pay_method   ENUM('UPI','Card','Cash') NULL,
+  status       ENUM('ACTIVE','PAID') NOT NULL DEFAULT 'ACTIVE',
+  -- hold the plate / slot only while ACTIVE, so UNIQUE allows one active ticket
+  active_plate VARCHAR(13) GENERATED ALWAYS AS (IF(status='ACTIVE', plate_no, NULL)) STORED,
+  active_slot  VARCHAR(8)  GENERATED ALWAYS AS (IF(status='ACTIVE', slot_id,  NULL)) STORED,
+  UNIQUE (active_plate),
+  UNIQUE (active_slot),
+  FOREIGN KEY (slot_id, vehicle_type) REFERENCES parking_slot(slot_id, slot_type),
+  FOREIGN KEY (vehicle_type) REFERENCES rate_card(vehicle_type),
+  CHECK (fee IS NULL OR fee &gt;= 0),
+  CHECK (exit_time IS NULL OR exit_time &gt;= entry_time),
+  CHECK ((status='ACTIVE' AND exit_time IS NULL AND fee IS NULL AND pay_method IS NULL)
+      OR (status='PAID' AND exit_time IS NOT NULL AND fee IS NOT NULL AND pay_method IS NOT NULL))
+);</pre>
+      <p class="muted">Simplified view – the full script with constraint names and indexes is <code>database/schema.sql</code>.</p>
+
+      <h3>Relationships</h3>
+      <div class="rel">
+        <div><b>rate_card</b> 1 : N <b>parking_slot</b><span>each vehicle type has many slots</span></div>
+        <div><b>rate_card</b> 1 : N <b>parking_ticket</b><span>each ticket is billed at its type's rate</span></div>
+        <div><b>parking_slot</b> 1 : N <b>parking_ticket</b><span>a slot is reused by many tickets over time, but only one is ACTIVE at once</span></div>
+      </div>
+
+      <h3>Integrity rules enforced by MySQL</h3>
+      <ul class="rules">
+        <li>One ACTIVE ticket per vehicle and per slot (<code>UNIQUE</code> on the generated columns).</li>
+        <li>A ticket's vehicle type must equal its slot's type (composite foreign key).</li>
+        <li>A PAID ticket must have exit time, fee and payment method; an ACTIVE one must not (<code>CHECK</code>).</li>
+        <li>Entry and exit run in transactions, so a ticket and its slot status never get out of step.</li>
+      </ul>
+
+      <h3>Useful queries for your report</h3>
+<pre>-- Free slots per floor
+SELECT floor_no, COUNT(*) AS free_slots FROM parking_slot WHERE status='FREE' GROUP BY floor_no;
+
+-- Total revenue by vehicle type
+SELECT vehicle_type, SUM(fee) AS revenue FROM parking_ticket WHERE status='PAID' GROUP BY vehicle_type;
+
+-- Vehicles parked over 3 hours
+SELECT plate_no, slot_id FROM parking_ticket WHERE status='ACTIVE' AND TIMESTAMPDIFF(HOUR, entry_time, NOW())&gt;3;
+
+-- Most used slots
+SELECT slot_id, COUNT(*) AS uses FROM parking_ticket GROUP BY slot_id ORDER BY uses DESC LIMIT 5;
+
+-- Active tickets with the current bill (fee formula used in this app)
+SELECT t.ticket_id, t.plate_no, t.slot_id,
+       GREATEST(1, CEIL(TIMESTAMPDIFF(MINUTE, t.entry_time, NOW())/60)) * r.rate_per_hour AS bill_now
+FROM parking_ticket t JOIN rate_card r ON r.vehicle_type=t.vehicle_type
+WHERE t.status='ACTIVE';</pre>
+      <p class="muted">This page calls a Node.js/Express API, which runs these tables, INSERT / UPDATE / SELECT statements and transactions on MySQL.</p>
+    </div>
+  </section>
+
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
